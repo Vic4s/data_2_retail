@@ -289,7 +289,7 @@ def convertir_columna_bool(df, columna):
 
     
 
-def limpiar_columna_texto(df, nombre_col, col_no_cambiar=None) :
+def limpiar_columna_texto(df, nombre_col, col_no_cambiar=None):
     """
     Limpia y normaliza in-place una columna de texto en un DataFrame,
     y devuelve cuántos valores han sido modificados.
@@ -298,7 +298,7 @@ def limpiar_columna_texto(df, nombre_col, col_no_cambiar=None) :
       1. Convertir a string.
       2. Eliminar espacios al principio y al final.
       3. Colapsar múltiples espacios internos en uno solo.
-      4. Eliminar puntos “.”.
+      4. Eliminar puntos ".".
       5. Normalizar caracteres Unicode (acentos, eñes…) a ASCII.
       6. Convertir a mayúsculas.
 
@@ -316,36 +316,347 @@ def limpiar_columna_texto(df, nombre_col, col_no_cambiar=None) :
     int
         Número de celdas cuyo valor ha cambiado tras la limpieza.
     """
+    # Verificar que la columna existe
+    if nombre_col not in df.columns:
+        print(f"[ERROR] La columna '{nombre_col}' no existe en el DataFrame.")
+        return 0
 
-    if nombre_col in col_no_cambiar:
+    # Si la columna está en la lista de no cambiar, no hacer nada
+    if col_no_cambiar and nombre_col in col_no_cambiar:
+        print(f"[INFO] Columna '{nombre_col}' en lista de no cambiar. Saltando limpieza.")
+        return 0
 
-        # Guardamos copia para comparar después
-        valor_original = df[nombre_col].astype(str).copy()
+    # Guardamos copia para comparar después
+    valor_original = df[nombre_col].astype(str).copy()
 
-        valor_modificado = df[nombre_col].astype(str)
-        # 1) strip
-        valor_modificado = valor_modificado.str.strip()
-        # 2) colapsar espacios
-        valor_modificado = valor_modificado.str.replace(r'\s+', ' ', regex=True)
-        # 3) quitar puntos
-        servalor_modificadoie = valor_modificado.str.replace('.', '', regex=False)
-        # 4) normalizar Unicode → ASCII
-        valor_modificado = valor_modificado.map(lambda s: unicodedata.normalize('NFKD', s))
-        valor_modificado = valor_modificado.str.encode('ascii', errors='ignore').str.decode('utf-8')
-        # 5) Title
-        valor_modificado = valor_modificado.str.title()
-        # 6) Denominaciones sociales en mayúsculas
-        valor_modificado = valor_modificado.str.capitalize()
+    # Aplicar transformaciones
+    valor_modificado = df[nombre_col].astype(str)
+    # 1) strip
+    valor_modificado = valor_modificado.str.strip()
+    # 2) colapsar espacios
+    valor_modificado = valor_modificado.str.replace(r'\s+', ' ', regex=True)
+    # 3) quitar puntos
+    valor_modificado = valor_modificado.str.replace('.', '', regex=False)
+    # 4) normalizar Unicode → ASCII
+    valor_modificado = valor_modificado.map(lambda s: unicodedata.normalize('NFKD', s))
+    valor_modificado = valor_modificado.str.encode('ascii', errors='ignore').str.decode('utf-8')
+    # 5) Title
+    valor_modificado = valor_modificado.str.title()
+    # 6) Capitalizar
+    valor_modificado = valor_modificado.str.capitalize()
 
-        # Sobrescribimos en el DataFrame
-        df[nombre_col] = valor_modificado
+    # Sobrescribimos en el DataFrame
+    df[nombre_col] = valor_modificado
 
     # Contamos cuántos han cambiado
-    # (se compara string a string)
     diffs = (valor_original != valor_modificado).sum()
     print(f"{diffs} valores actualizados en la columna '{nombre_col}'")
-
-
     
+    return diffs
 
-  
+
+# ============================================
+# FUNCIONES ESPECÍFICAS PARA ANALYTICS RETAIL
+# ============================================
+
+def calcular_kpis_ventas(df, col_fecha, col_cantidad, col_monto):
+    """
+    Calcula KPIs básicos de ventas: total ventas, unidades, ticket promedio.
+    
+    Args:
+        df: DataFrame con los datos de ventas
+        col_fecha: nombre de la columna de fecha
+        col_cantidad: nombre de la columna de cantidad vendida
+        col_monto: nombre de la columna de monto/amount
+        
+    Returns:
+        dict con los KPIs calculados
+    """
+    total_ventas = df[col_monto].sum()
+    total_unidades = df[col_cantidad].sum()
+    ticket_promedio = total_ventas / len(df) if len(df) > 0 else 0
+    
+    kpis = {
+        'total_ventas': total_ventas,
+        'total_unidades': total_unidades,
+        'ticket_promedio': ticket_promedio,
+        'num_ordenes': len(df)
+    }
+    
+    print(f"[KPIs] Total Ventas: {total_ventas:,.2f}")
+    print(f"[KPIs] Total Unidades: {total_unidades:,.0f}")
+    print(f"[KPIs] Ticket Promedio: {ticket_promedio:,.2f}")
+    print(f"[KPIs] Número de Órdenes: {kpis['num_ordenes']:,}")
+    
+    return kpis
+
+
+def calcular_tasa_conversion(df, col_status):
+    """
+    Calcula la tasa de conversión (órdenes completadas vs canceladas).
+    
+    Args:
+        df: DataFrame con órdenes
+        col_status: nombre de la columna con el estado de la orden
+        
+    Returns:
+        dict con tasas de conversión
+    """
+    total = len(df)
+    
+    # Contar órdenes completadas (asumiendo estados como "Shipped", "Delivered")
+    completadas = df[col_status].str.contains('Shipped|Delivered', case=False, na=False).sum()
+    canceladas = df[col_status].str.contains('Cancelled', case=False, na=False).sum()
+    
+    tasa_completadas = (completadas / total * 100) if total > 0 else 0
+    tasa_canceladas = (canceladas / total * 100) if total > 0 else 0
+    
+    print(f"[Conversión] Total Órdenes: {total:,}")
+    print(f"[Conversión] Completadas: {completadas:,} ({tasa_completadas:.2f}%)")
+    print(f"[Conversión] Canceladas: {canceladas:,} ({tasa_canceladas:.2f}%)")
+    
+    return {
+        'total': total,
+        'completadas': completadas,
+        'canceladas': canceladas,
+        'tasa_completadas_pct': tasa_completadas,
+        'tasa_canceladas_pct': tasa_canceladas
+    }
+
+
+def calcular_ventas_por_categoria(df, col_categoria, col_monto):
+    """
+    Calcula ventas totales por categoría.
+    
+    Args:
+        df: DataFrame con los datos
+        col_categoria: nombre de la columna de categoría
+        col_monto: nombre de la columna de monto
+        
+    Returns:
+        DataFrame ordenado por ventas descendente
+    """
+    ventas_cat = df.groupby(col_categoria)[col_monto].agg(['sum', 'count', 'mean']).reset_index()
+    ventas_cat.columns = ['categoria', 'ventas_totales', 'num_ordenes', 'ticket_promedio']
+    ventas_cat = ventas_cat.sort_values('ventas_totales', ascending=False)
+    ventas_cat['porcentaje_ventas'] = (ventas_cat['ventas_totales'] / ventas_cat['ventas_totales'].sum() * 100).round(2)
+    
+    print("\n[Ventas por Categoría]")
+    print(ventas_cat.to_string(index=False))
+    
+    return ventas_cat
+
+
+def calcular_ventas_por_estado(df, col_estado, col_monto):
+    """
+    Calcula ventas totales por estado geográfico.
+    
+    Args:
+        df: DataFrame con los datos
+        col_estado: nombre de la columna de estado
+        col_monto: nombre de la columna de monto
+        
+    Returns:
+        DataFrame ordenado por ventas descendente
+    """
+    ventas_estado = df.groupby(col_estado)[col_monto].agg(['sum', 'count']).reset_index()
+    ventas_estado.columns = ['estado', 'ventas_totales', 'num_ordenes']
+    ventas_estado = ventas_estado.sort_values('ventas_totales', ascending=False)
+    ventas_estado['porcentaje_ventas'] = (ventas_estado['ventas_totales'] / ventas_estado['ventas_totales'].sum() * 100).round(2)
+    
+    print("\n[Top 10 Estados por Ventas]")
+    print(ventas_estado.head(10).to_string(index=False))
+    
+    return ventas_estado
+
+
+def limpiar_montos(df, col_monto):
+    """
+    Limpia una columna de montos: elimina caracteres no numéricos y convierte a float.
+    
+    Args:
+        df: DataFrame
+        col_monto: nombre de la columna de monto
+        
+    Returns:
+        None (modifica in-place)
+    """
+    # Convertir a string, eliminar caracteres no numéricos excepto punto y coma
+    df[col_monto] = df[col_monto].astype(str).str.replace(r'[^\d.,]', '', regex=True)
+    # Reemplazar coma por punto para decimales
+    df[col_monto] = df[col_monto].str.replace(',', '.')
+    # Convertir a float, los errores se convierten a NaN
+    df[col_monto] = pd.to_numeric(df[col_monto], errors='coerce')
+    
+    valores_validos = df[col_monto].notna().sum()
+    valores_nulos = df[col_monto].isna().sum()
+    total = len(df)
+    
+    print(f"[Limpieza Montos] Valores válidos: {valores_validos} ({valores_validos/total*100:.2f}%)")
+    print(f"[Limpieza Montos] Valores nulos: {valores_nulos} ({valores_nulos/total*100:.2f}%)")
+
+
+def crear_columnas_fecha(df, col_fecha):
+    """
+    Crea columnas derivadas de fecha: año, mes, día, día_semana.
+    
+    Args:
+        df: DataFrame
+        col_fecha: nombre de la columna de fecha (datetime)
+        
+    Returns:
+        None (modifica in-place añadiendo columnas)
+    """
+    if col_fecha not in df.columns:
+        print(f"[ERROR] Columna '{col_fecha}' no existe")
+        return
+    
+    df['anio'] = df[col_fecha].dt.year
+    df['mes'] = df[col_fecha].dt.month
+    df['dia'] = df[col_fecha].dt.day
+    df['dia_semana'] = df[col_fecha].dt.day_name()
+    
+    print(f"[Columnas Fecha] Creadas: anio, mes, dia, dia_semana")
+
+
+def exportar_dataset_limpio(df, ruta_salida, nombre_archivo):
+    """
+    Exporta un DataFrame limpio a parquet.
+    
+    Args:
+        df: DataFrame a exportar
+        ruta_salida: Path o string con la ruta de destino
+        nombre_archivo: nombre del archivo (sin extensión)
+        
+    Returns:
+        None
+    """
+    ruta_completa = Path(ruta_salida) / f"{nombre_archivo}.parquet"
+    
+    df.to_parquet(ruta_completa, index=False, engine='pyarrow')
+    
+    print(f"[Exportación] Dataset exportado a: {ruta_completa}")
+    print(f"[Exportación] Shape: {df.shape}")
+    print(f"[Exportación] Columnas: {list(df.columns)}")
+
+
+def generar_reporte_html(titulo, contenido_secciones, ruta_salida, nombre_archivo):
+    """
+    Genera un reporte HTML con visualizaciones, KPIs e insights.
+    
+    Args:
+        titulo: Título del reporte
+        contenido_secciones: dict con {titulo_seccion: contenido_html}
+        ruta_salida: Path o string con la ruta de destino
+        nombre_archivo: nombre del archivo (sin extensión)
+        
+    Returns:
+        None
+    """
+    ruta_completa = Path(ruta_salida) / f"{nombre_archivo}.html"
+    
+    html = f"""
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{titulo}</title>
+    <style>
+        body {{
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }}
+        .container {{
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }}
+        h1 {{
+            color: #2E86AB;
+            border-bottom: 3px solid #2E86AB;
+            padding-bottom: 10px;
+        }}
+        h2 {{
+            color: #A23B72;
+            margin-top: 30px;
+            border-left: 4px solid #A23B72;
+            padding-left: 15px;
+        }}
+        h3 {{
+            color: #6A994E;
+            margin-top: 20px;
+        }}
+        .kpi-box {{
+            background-color: #f8f9fa;
+            border-left: 4px solid #2E86AB;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 4px;
+        }}
+        .insight-box {{
+            background-color: #fff3cd;
+            border-left: 4px solid #F18F01;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 4px;
+        }}
+        .recomendacion {{
+            background-color: #d1ecf1;
+            border-left: 4px solid #6A994E;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }}
+        table {{
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }}
+        th, td {{
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }}
+        th {{
+            background-color: #2E86AB;
+            color: white;
+        }}
+        tr:hover {{
+            background-color: #f5f5f5;
+        }}
+        .fecha {{
+            color: #6c757d;
+            font-size: 0.9em;
+            text-align: right;
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>{titulo}</h1>
+        <div class="fecha">Generado: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}</div>
+"""
+    
+    for titulo_seccion, contenido in contenido_secciones.items():
+        html += f"""
+        <h2>{titulo_seccion}</h2>
+        <div>{contenido}</div>
+"""
+    
+    html += """
+    </div>
+</body>
+</html>
+"""
+    
+    with open(ruta_completa, 'w', encoding='utf-8') as f:
+        f.write(html)
+    
+    print(f"[Reporte] Reporte HTML generado en: {ruta_completa}")
